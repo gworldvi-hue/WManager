@@ -1,0 +1,6 @@
+import os
+
+TOKEN = "9065457871:AAGmQR5NmWnQlguJltSVbPYQRuF1kUfcQUY"
+SAVE_FILE = "save.pickle"
+SEGMENT = 15
+MAX_SUBS = 5
