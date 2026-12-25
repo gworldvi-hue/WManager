@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Женский футбольный менеджер</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f4f2fa;--card:#fff;--ink:#24123a;--mute:#6d6285;--line:#e2ddee;--accent:#c92257;--pitch:#1e7456}
+.dark{--bg:#170c27;--card:#251640;--ink:#f5f2fc;--mute:#b0a4c9;--line:#3a2a59;--accent:#ff6c94;--pitch:#175c45}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,sans-serif;padding:14px 14px calc(88px + env(safe-area-inset-bottom));max-width:520px;margin:auto}
+h1,h2,.score{font-family:Unbounded,system-ui,sans-serif}
+h1{font-size:21px;line-height:1.3;margin:10px 0}h2{font-size:14px;margin:22px 0 8px}
+small{color:var(--mute);display:block}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:11px;min-height:44px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--accent)}
+.busy button{opacity:.6;pointer-events:none}
+.main{display:block;width:100%;background:var(--accent);border-color:var(--accent);color:var(--card);font-weight:700;margin:12px 0;padding:15px}
+.row{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px}
+.row button{padding:8px 2px;font-size:13px}
+button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.list{display:grid;gap:6px}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;width:100%}
+.board{background:#24123a;color:#fff;border-radius:20px;padding:20px 12px 14px;display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center;text-align:center;font-weight:600}
+.board small{color:#cabde4;grid-column:1/-1;font-weight:400}
+.score{font-size:34px;font-weight:800}
+.time{grid-column:1/-1;height:4px;background:#ffffff26;border-radius:4px;overflow:hidden}
+.time i{display:block;height:100%;background:#ff6c94;transition:width .5s}
+.stat{display:grid;grid-template-columns:44px 1fr 44px;text-align:center;margin:8px 0}
+.stat i{display:block;height:5px;background:var(--line);border-radius:5px;margin-top:2px}
+.stat u{display:block;height:100%;background:var(--accent);border-radius:5px}
+.pitch{background:repeating-linear-gradient(transparent 0 48px,#ffffff0d 48px 96px),var(--pitch);border-radius:16px;padding:14px 4px;display:flex;flex-direction:column-reverse;gap:16px;margin-top:12px}
+.line{display:flex;justify-content:space-around}
+.pl{flex:1;min-width:0;text-align:center;color:#fff;font-size:10px;overflow-wrap:anywhere}
+.pl b{display:grid;place-items:center;width:36px;height:36px;margin:0 auto 4px;border-radius:50%;background:#fff;color:#24123a;font-size:13px}
+.feed p{padding:9px 0;border-bottom:1px solid var(--line)}
+.feed p.g{color:var(--accent);font-weight:700}
+table{width:100%;border-collapse:collapse;background:var(--card);border-radius:12px;font-size:13px}
+td,th{padding:10px 6px;text-align:center;border-bottom:1px solid var(--line)}
+.l{text-align:left}tr.me{color:var(--accent);font-weight:700}
+nav{position:fixed;inset:auto 0 0;background:var(--card);border-top:1px solid var(--line);padding:8px 12px calc(8px + env(safe-area-inset-bottom))}
+#err{background:var(--card);border:2px solid var(--accent);border-radius:12px;padding:12px;margin-bottom:10px}
+[hidden]{display:none!important}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:11px 13px;margin:8px 0}
+.goalline{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.dot{display:inline-grid;place-items:center;width:20px;height:20px;margin-left:3px;border-radius:50%;background:var(--line);font:700 11px system-ui}
+.dot.w{background:#1e7456;color:#fff}.dot.x{background:#c92257;color:#fff}
+.goal{position:fixed;inset:0;z-index:9;pointer-events:none;display:grid;place-content:center;text-align:center;background:#24123ae6;color:#fff;font:800 56px Unbounded,system-ui;animation:pop 1.4s both}
+.goal span{display:block;font-size:30px}
+@keyframes pop{0%{opacity:0;transform:scale(.8)}15%,80%{opacity:1;transform:none}100%{opacity:0}}
+@media(prefers-reduced-motion:reduce){.goal{animation:none}}
+</style>
+</head>
+<body>
+<div id="err" role="alert" hidden></div>
+<main id="app"><p>Загружаем карьеру…</p></main>
+<nav id="nav" class="row" hidden></nav>
+<script type="text/python" id="glue">
+import sys, types, json, pickle, base64
+# main.py импортирует библиотеку бота и config: в браузере они не нужны, подставляем заглушки
+def stub(name, **kw): sys.modules[name] = types.SimpleNamespace(**kw)
+nothing = lambda *a, **k: None
+stub("telegram", InlineKeyboardButton=nothing, InlineKeyboardMarkup=nothing)
+stub("telegram.ext", Application=None, CommandHandler=None, CallbackQueryHandler=None, PicklePersistence=None)
+stub("config", SEGMENT=15, MAX_SUBS=5, TOKEN="", SAVE_FILE="")
+import config, main
+from data import CLUBS
+
+def mine(g):
+    return next(s for s in g["match"]["s"] if s["name"] == g["club"])
+
+def act(ud, cmd, arg):
+    g = ud.get("g")
+    if cmd == "club" and arg in CLUBS:
+        ud["g"] = main.new_game(arg)
+        return
+    if not g:
+        return
+    m = g["match"]
+    if cmd == "tac" and arg in main.TACTICS:
+        g["tac"] = arg
+        if m: mine(g)["tac"] = arg
+    elif cmd == "form" and arg in main.FORMS and not m:
+        g["form"] = arg
+    elif cmd == "play" and not m and g["round"] < len(g["rounds"]):
+        home, away = next(x for x in g["rounds"][g["round"]] if g["club"] in x)
+        g["match"] = main.new_match(g, home, away)
+    elif cmd == "next" and m:
+        log = m.setdefault("log", [])
+        end = min(90, m["min"] + config.SEGMENT)
+        while m["min"] < end: main.minute(g, m, log)
+        if end >= 90:
+            g["last"] = {**view_match(g, m), "round": g["round"] + 1}
+            main.play_round(g)
+    elif cmd == "sub" and m and m["subs"] < config.MAX_SUBS:
+        try:
+            old, new = (g["squads"][g["club"]][int(i)] for i in arg.split("."))
+        except (ValueError, IndexError):
+            return
+        s = mine(g)
+        if old in s["xi"] and new not in s["xi"] and new["name"] not in s["off"] and not new["inj"] and not new["ban"]:
+            s["xi"][s["xi"].index(old)] = new
+            s["off"].append(old["name"])
+            m["subs"] += 1
+            m.setdefault("log", []).append(f"🔁 {old['name']} ➡️ {new['name']}")
+
+def view_match(g, m):
+    total = sum(s["poss"] for s in m["s"])
+    s = next(s for s in m["s"] if s["name"] == g["club"])
+    return {"min": m["min"], "left": config.MAX_SUBS - m["subs"], "log": list(m.get("log", [])),
+            "names": [x["name"] for x in m["s"]], "goals": [x["goals"] for x in m["s"]],
+            "stats": [["xG"] + [round(x["xg"], 2) for x in m["s"]],
+                      ["Владение, %"] + ([round(100 * m["s"][0]["poss"] / total), 100 - round(100 * m["s"][0]["poss"] / total)] if total else [50, 50]),
+                      ["Удары"] + [x["shots"] for x in m["s"]],
+                      ["В створ"] + [x["target"] for x in m["s"]]],
+            "marks": [[p["name"], round(min(10, m["marks"].get(p["name"], 6.0)), 1)] for p in s["xi"]],
+            "best": max(m["marks"], key=m["marks"].get, default=None)}
+
+def view(ud):
+    out = {"clubs": [[n, c["city"], c["stadium"]] for n, c in CLUBS.items()], "g": None}
+    g = ud.get("g")
+    if not g:
+        return out
+    m, club = g["match"], g["club"]
+    squad = g["squads"][club]
+    xi = mine(g)["xi"] if m else main.best_xi(squad, g["form"])
+    off = mine(g)["off"] if m else []
+    done = g["round"] >= len(g["rounds"])
+    last = g.get("last")
+    out["g"] = {
+        "club": club, "morale": g["morale"], "tac": g["tac"], "form": g["form"],
+        "round": g["round"], "total": len(g["rounds"]),
+        "next": None if done or m else next(x for x in g["rounds"][g["round"]] if club in x),
+        "tactics": [[k, v[0]] for k, v in main.TACTICS.items()], "forms": list(main.FORMS),
+        "squad": [{**p, "i": i, "xi": p in xi, "free": p not in xi and p["name"] not in off and not p["inj"] and not p["ban"]}
+                  for i, p in enumerate(squad)],
+        "table": sorted(([n, *r] for n, r in g["table"].items()), key=lambda x: (x[2], x[3] - x[4], x[3]), reverse=True),
+        "match": view_match(g, m) if m else None,
+        # итог показываем, только если после него не было матча в чате
+        "last": last if last and last["round"] == g["round"] else None,
+    }
+    return out
+
+# --- геймдизайн поверх main.py ---
+base_act, base_view, base_mark = act, view, main.mark
+def mark(m, p, d):
+    base_mark(m, p, d)
+    if d == 1.2:  # так main.py отмечает засчитанный гол
+        s = ud["g"].setdefault("scorers", {}); s[p["name"]] = s.get(p["name"], 0) + 1
+main.mark = mark
+def strength(name):
+    return round(sum(p["r"] for p in main.best_xi(CLUBS[name]["players"], "4-3-3")) / 11, 1)
+def morale(g, d): g["morale"] = max(30, min(100, g["morale"] + d))
+def act(ud, cmd, arg):
+    g = ud.get("g")
+    m = g and g["match"]
+    if cmd == "talk" and m and m["min"] == 45 and not m.get("talk"):
+        us = m["s"].index(mine(g)); diff = m["s"][us]["goals"] - m["s"][1 - us]["goals"]
+        if arg == "praise": d = 6 if diff >= 0 else -3; morale(g, d); text = f"Похвала: мораль {d:+}."
+        elif arg == "demand": d = 10 if diff <= 0 else -6; morale(g, d); text = f"Жёсткий разговор: мораль {d:+}."
+        elif arg == "calm":
+            for p in mine(g)["xi"]: p["fit"] = min(100, p["fit"] + 10)
+            text = "Спокойный перерыв: свежесть +10."
+        else: return
+        m["talk"] = True; m.setdefault("log", []).append("🗣 " + text)
+    elif cmd == "finish" and m:
+        while g["match"]: base_act(ud, "next", ""); record(g)
+    else:
+        base_act(ud, cmd, arg)
+        if cmd == "next" and m: record(g)
+def record(g):
+    last = g.get("last")
+    if not last or g["match"] or len(g.get("history", [])) >= g["round"]: return
+    i = last["names"].index(g["club"]); a, b = last["goals"][i], last["goals"][1 - i]
+    g.setdefault("history", []).append("В" if a > b else "Н" if a == b else "П")
+def view(ud):
+    out = base_view(ud); g = ud.get("g")
+    if not g: return out
+    v, m = out["g"], g["match"]
+    ranking = sorted(CLUBS, key=strength, reverse=True)
+    v.update(history=g.get("history", []), target=ranking.index(g["club"]) + 1,
+             place=[r[0] for r in v["table"]].index(g["club"]) + 1,
+             scorers=sorted(g.get("scorers", {}).items(), key=lambda x: -x[1])[:5],
+             talk=bool(m and m["min"] == 45 and not m.get("talk")),
+             power=[strength(n) for n in v["next"]] if v["next"] else None)
+    return out
+
+ud = {}
+def restore(s):
+    try: ud.update(pickle.loads(base64.b64decode(s)))
+    except Exception: ud.clear()
+def call(cmd, arg):
+    act(ud, cmd, arg)
+    return json.dumps([view(ud), base64.b64encode(pickle.dumps(ud)).decode()], ensure_ascii=False)
+</script>
+<script>
+const tg=window.Telegram?.WebApp, $=id=>document.getElementById(id);
+let S=null,tab='match',sub=false,out=null,busy=false,fresh=false;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const btn=(label,a,cls='')=>`<button class="${cls}" data-a="${a}">${label}</button>`;
+const KEY='wfm-py';let ready=null;
+async function boot(){
+ const py=await loadPyodide();
+ for(const f of ['main.py','data.py']){const r=await fetch(f,{cache:'no-cache'});if(!r.ok)throw f;py.FS.writeFile(f,await r.text())}
+ py.runPython("import sys; sys.path.insert(0, '.')");
+ py.runPython($('glue').textContent);
+ let saved=null;try{saved=localStorage.getItem(KEY)}catch(e){}
+ if(saved)py.globals.get('restore')(saved);
+ return py;
+}
+const engine=()=>ready??=boot().catch(e=>{ready=null;throw e});
+async function send(cmd='state',arg=''){
+ if(busy)return;busy=true;document.body.classList.add('busy');$('err').hidden=true;
+ try{
+  const py=await engine();
+  const before=S?.g?.match?.goals.join();
+  const [view,data]=JSON.parse(py.globals.get('call')(cmd,arg));S=view;
+  try{localStorage.setItem(KEY,data)}catch(e){}
+  if(cmd=='next'||cmd=='finish'){fresh=!S.g.match;const now=S.g.match?.goals.join();if(now&&now!=before)tg?.HapticFeedback?.notificationOccurred('success')}
+  const score=(S.g?.match||S.g?.last)?.goals.join();
+  if(cmd=='next'&&before&&score!=before){document.querySelector('.goal')?.remove();const d=document.createElement('div');d.className='goal';d.innerHTML=`ГОЛ!<span>${score.replace(',',':')}</span>`;document.body.append(d);setTimeout(()=>d.remove(),1400)}
+  render();
+ }catch(e){
+  $('err').hidden=false;
+  console.error(e);
+  $('err').innerHTML='Не удалось запустить игру. Проверьте интернет и что main.py и data.py лежат рядом с index.html.'+btn('Повторить','retry','main');
+ }finally{busy=false;document.body.classList.remove('busy')}
+}
+const board=(names,goals,note,min)=>`<div class="board"><span>${esc(names[0])}</span><span class="score">${goals}</span><span>${esc(names[1])}</span>${min==null?'':`<div class="time"><i style="width:${min/.9}%"></i></div>`}<small>${esc(note)}</small></div>`;
+const stats=m=>m.stats.map(([n,h,a])=>`<div class="stat"><b>${h}</b><span>${n}<i><u style="width:${h+a?100*h/(h+a):50}%"></u></i></span><b>${a}</b></div>`).join('');
+const feed=m=>`<div class="feed">${[...m.log].reverse().map(l=>`<p class="${l.startsWith('⚽')?'g':''}">${esc(l)}</p>`).join('')}</div>`;
+const player=(p,a)=>btn(`<span>${esc(p.name)}<small>${p.pos}, свежесть ${Math.round(p.fit)}%${p.inj?', 🚑 травма':''}${p.ban?', 🟥 дисквалификация':''}</small></span><b>${p.r}</b>`,a,'item');
+const tactics=g=>`<h2>Тактика</h2><div class="row">${g.tactics.map(([k,n])=>btn(n,'tac:'+k,g.tac==k?'on':'')).join('')}</div>`;
+function matchView(g){
+ const m=g.match;
+ if(m){
+  if(sub){
+   const list=g.squad.filter(p=>out==null?p.xi:p.free);
+   return `<h1>${out==null?'Кого меняем?':'Кто выходит?'}</h1>${btn('Отмена','cancel','main')}<div class="list">${list.map(p=>player(p,(out==null?'out:':'in:')+p.i)).join('')}</div>`;
+  }
+  return board(m.names,m.goals.join(':'),m.min?m.min+'-я минута':'Команды на поле',m.min)
+   +(g.talk?panel('Перерыв: что сказать команде?','talk',[['praise','Похвалить','мораль растёт, если не проигрываем'],['demand','Встряхнуть','сильный эффект при ничьей или отставании'],['calm','Успокоить','свежесть +10']]):'')+btn('Играть 15 минут','next','main')+btn('Доиграть до конца','finish','item')
+   +(m.left>0?btn(`Сделать замену (осталось ${m.left})`,'sub','item'):'<small>Замены закончились</small>')
+   +tactics(g)+(m.min?'<h2>Статистика</h2>'+stats(m):'')+feed(m);
+ }
+ let h='';
+ const l=g.last;
+ const report=l?verdict(l,g)+board(l.names,l.goals.join(':'),'Финальный свисток, тур '+l.round)+stats(l)+(l.best?`<p>⭐ Лучшая на поле: ${esc(l.best)}</p>`:''):'';
+ if(g.next){
+  const stadium=S.clubs.find(c=>c[0]==g.next[0])[2];
+  h=board(g.next,'–',`Тур ${g.round+1} из ${g.total}, стадион «${stadium}»`)+btn('Начать матч','play','main')+`<div class="stat"><b>${g.power[0]}</b><span>Сила состава</span><b>${g.power[1]}</b></div>`+tactics(g);
+ }else h=`<h1>${g.place==1?'🏆 Чемпионки!':'Сезон окончен'}</h1><p class="card">Итоговое место: ${g.place}. ${g.place<=g.target?'Руководство довольно: цель выполнена.':'Цель не выполнена.'}</p>`+btn('Начать новую карьеру','reset','main');
+ if(l){
+  const full=report+`<h2>Оценки вашей команды</h2><table>${l.marks.map(([n,v])=>`<tr><td class="l">${esc(n)}</td><td>${v.toFixed(1)}</td></tr>`).join('')}</table><h2>Ход матча</h2>${feed(l)}`;
+  h=fresh?full+btn('Продолжить','ok','main'):h+'<h2>Прошлый матч</h2>'+full;
+ }
+ return head(g)+h;
+}
+function squadView(g){
+ const xi=g.squad.filter(p=>p.xi);
+ return `<h1>${esc(g.club)}</h1><p>Мораль команды: <b>${g.morale}</b> из 100</p>${g.match?'':`<h2>Схема</h2><div class="row">${g.forms.map(f=>btn(f,'form:'+f,g.form==f?'on':'')).join('')}</div>`}<div class="pitch">${['В','З','П','Н'].map(pos=>`<div class="line">${xi.filter(p=>p.pos==pos).map(p=>`<div class="pl"><b>${p.r}</b>${esc(p.name)}</div>`).join('')}</div>`).join('')}</div><h2>Весь состав</h2><div class="list">${g.squad.map(p=>player(p,'')).join('')}</div>`;
+}
+const panel=(title,cmd,items)=>`<h2>${title}</h2><div class="list">${items.map(([k,n,d])=>btn(`<span>${n}<small>${d}</small></span>`,cmd+':'+k,'item')).join('')}</div>`;
+const head=g=>`<div class="card goalline"><span>Цель: место не ниже ${g.target}<small>Сейчас ${g.place}-е, мораль ${g.morale}</small></span><span aria-label="Форма">${g.history.map(r=>`<i class="dot ${r=='В'?'w':r=='П'?'x':''}">${r}</i>`).join('')}</span></div>`;
+const verdict=(l,g)=>{const i=l.names.indexOf(g.club),d=l.goals[i]-l.goals[1-i];return `<h1>${d>0?'Победа!':d<0?'Поражение':'Ничья'}</h1>`};
+const scorers=g=>g.scorers.length?`<h2>Бомбардиры лиги</h2><table>${g.scorers.map(([n,c],i)=>`<tr><td>${i+1}</td><td class="l">${esc(n)}</td><td>⚽ ${c}</td></tr>`).join('')}</table>`:'';
+const tableView=g=>`<h1>Мини-лига</h1><table><tr><th>#</th><th class="l">Клуб</th><th>И</th><th>Мячи</th><th>О</th></tr>${g.table.map(([n,p,pts,f,a],i)=>`<tr class="${n==g.club?'me':''}"><td>${i+1}</td><td class="l">${esc(n)}</td><td>${p}</td><td>${f}:${a}</td><td>${pts}</td></tr>`).join('')}</table>${scorers(g)}${btn('Начать новую карьеру','reset','main')}`;
+function render(){
+ const g=S.g;$('nav').hidden=!g;
+ if(!g){$('app').innerHTML=`<h1>Выберите свой клуб</h1><p>Вы главный тренер женской команды.</p><br><div class="list">${S.clubs.map(([n,c,s])=>btn(`<span><b>${esc(n)}</b><small>${esc(c)}, ${esc(s)}</small></span>`,'club:'+n,'item')).join('')}</div>`;return}
+ $('app').innerHTML={match:matchView,squad:squadView,table:tableView}[tab](g);
+ $('nav').innerHTML=[['match','Матч'],['squad','Состав'],['table','Таблица']].map(([k,v])=>btn(v,'tab:'+k,tab==k?'on':'')).join('');
+}
+document.addEventListener('click',async e=>{
+ const a=e.target.closest('[data-a]')?.dataset.a;if(!a||busy)return;
+ const [c,v]=a.split(':');
+ tg?.HapticFeedback?.selectionChanged();
+ if(c=='retry')return send();
+ if(c=='tab'){tab=v;sub=false;render()}
+ else if(c=='sub'){sub=true;out=null;render()}
+ else if(c=='cancel'){sub=false;render()}
+ else if(c=='out'){out=v;render()}
+ else if(c=='ok'){fresh=false;render()}
+ else if(c=='in'){sub=false;await send('sub',out+'.'+v)}
+ else if(c=='reset'){
+  const go=async ok=>{if(ok){S.g=null;fresh=false;render()}};
+  if(tg?.isVersionAtLeast('6.2'))tg.showConfirm('Начать заново? Текущая карьера сотрётся, когда вы выберете клуб.',go);else go(confirm('Начать заново?'));
+ }else{if(c=='club'){tab='match';fresh=false}await send(c,v)}
+ if(!['tac','form'].includes(c))scrollTo(0,0);
+});
+const theme=()=>document.documentElement.classList.toggle('dark',tg?.initData?tg.colorScheme=='dark':matchMedia('(prefers-color-scheme:dark)').matches);
+tg?.ready();tg?.expand();tg?.onEvent('themeChanged',theme);theme();
+send();
+</script>
+</body>
+</html>
