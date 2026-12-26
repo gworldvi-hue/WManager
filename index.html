@@ -435,6 +435,9 @@ async function boot(){
  py.runPython($('glue').textContent);
  const sd=await fetch('soccerdonna.json',{cache:'no-cache'});if(sd.ok)py.FS.writeFile('soccerdonna.json',await sd.text());
  const c=await fetch('career.py',{cache:'no-cache'});if(!c.ok)throw 'career.py';py.runPython(await c.text());
+ const x=await fetch('extra.py',{cache:'no-cache'});if(!x.ok)throw 'extra.py';py.runPython(await x.text());
+ const y=await fetch('academy.py',{cache:'no-cache'});if(!y.ok)throw 'academy.py';py.runPython(await y.text());
+ wikiLogos();
  let saved=null;try{saved=localStorage.getItem(KEY)}catch(e){}
  if(saved)py.globals.get('restore')(saved);
  return py;
@@ -462,7 +465,7 @@ const SLUG={'Челси':'chelsea','Арсенал':'arsenal','Манчесте�
 const custom=n=>{try{return localStorage.getItem('wfm-logo:'+n)}catch(e){return null}};
 const SHORT={'Манчестер Сити':'МС','Манчестер Юнайтед':'МЮ','Астон Вилла':'АВ','Лондон Сити':'ЛС','Вест Хэм':'ВХ','Кристал Пэлас':'КП'};
 // если в репозитории есть logos/<имя>.png, он заменит буквенный значок
-const badge=n=>`<span class="badge">${SHORT[n]||n.slice(0,3).toUpperCase()}<img src="${custom(n)||`logos/${SLUG[n]}.png`}" alt="" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></span>`;
+const badge=n=>`<span class="badge">${SHORT[n]||n.slice(0,3).toUpperCase()}<img src="${custom(n)||WIKI[n]||`logos/${SLUG[n]}.png`}" alt="" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></span>`;
 const eur=k=>k>=1000?'€'+(k/1000).toFixed(2)+'M':'€'+k+'K';
 const dots=f=>(f||[]).slice(-5).map(r=>`<i class="dot ${r}" title="${r}"></i>`).join('');
 const grid=a=>`<div class="grid">${a.map(([v,n])=>`<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>`;
@@ -566,6 +569,43 @@ document.addEventListener('change',e=>{
  im.onload=()=>{const c=document.createElement('canvas'),k=128/Math.max(im.width,im.height);c.width=im.width*k;c.height=im.height*k;c.getContext('2d').drawImage(im,0,0,c.width,c.height);URL.revokeObjectURL(url);try{localStorage.setItem('wfm-logo:'+club,c.toDataURL())}catch(x){alert('Не удалось сохранить: нет места')}render()};
  im.src=url;
 });
+// эмблемы из Википедии (принадлежат клубам)
+let WIKI={};try{WIKI=JSON.parse(localStorage.getItem('wfm-wiki'))||{}}catch(e){}
+async function wikiLogos(){
+ const names=Object.keys(SLUG),titles='Chelsea F.C.|Arsenal F.C.|Manchester City F.C.|Manchester United F.C.|Tottenham Hotspur F.C.|Aston Villa F.C.|Birmingham City F.C.|Brighton & Hove Albion F.C.|Charlton Athletic F.C.|Crystal Palace F.C.|Everton F.C.|Liverpool F.C.|London City Lionesses|West Ham United F.C.|FC Bayern Munich|VfL Wolfsburg|Eintracht Frankfurt|Bayer 04 Leverkusen|TSG 1899 Hoffenheim|SC Freiburg|1. FC Köln|SV Werder Bremen|RB Leipzig|1. FC Union Berlin|Hamburger SV|1. FC Nürnberg|VfB Stuttgart|1. FSV Mainz 05'.split('|');
+ if(Object.keys(WIKI).length>=names.length)return;
+ try{
+  const q=(await(await fetch('https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&prop=pageimages&piprop=thumbnail&pithumbsize=128&pilicense=any&pilimit=50&titles='+encodeURIComponent(titles.join('|')))).json()).query;
+  const move={};[...(q.normalized||[]),...(q.redirects||[])].forEach(r=>move[r.from]=r.to);
+  const img={};Object.values(q.pages).forEach(p=>{if(p.thumbnail)img[p.title]=p.thumbnail.source});
+  names.forEach((n,i)=>{let t=titles[i];while(move[t])t=move[t];if(img[t])WIKI[n]=img[t]});
+  localStorage.setItem('wfm-wiki',JSON.stringify(WIKI));if(S)render();
+ }catch(e){}
+}
+const clubNoEuro=clubView;
+clubView=g=>{const e=g.euro;return (e.name?`<div class="card"><small>🏆 ${e.name}</small>${e.log.map(l=>`<p>${esc(l)}</p>`).join('')}${e.next?`<p><b>${esc(e.next[0])} — ${esc(e.next[1])}</b></p>`:''}${e.due?btn('Играть матч еврокубка','play','main'):e.next?`<small>После ${e.after}-го тура</small>`:''}</div>`:'')+clubNoEuro(g)};
+const marketBase=marketView;
+marketView=g=>{
+ let top=g.reply?`<div class="card">${esc(g.reply)}</div>`:'';
+ const row=U.neg&&g.market.find(p=>p[0]+'|'+p[1]==U.neg);
+ if(row){const v=Math.round(row[4]*4/5);top+=`<div class="card"><h2>${esc(row[1])}</h2><small>${esc(row[0])} · оценка ${eur(v)}</small>${[90,110,130,160].map(k=>btn('Предложить '+eur(Math.round(v*k/100)),`offer:${U.neg}|${Math.round(v*k/100)}`,'item',!g.window||g.match)).join('')}${btn('Взять в аренду','loan:'+U.neg,'item',!g.window||g.match)}${btn('Закрыть','ui:neg=','item')}</div>`}
+ return top+marketBase(g)+`<h2>Отдать в аренду</h2><div class="card"><select id="lo" style="width:100%;padding:10px;font:inherit">${g.squad.map(p=>`<option value="${p.i}">${esc(p.name)} (${p.r})</option>`).join('')}</select>${btn('Отправить до конца сезона','lend','item',!g.window||g.match)}</div>`;
+};
+const bidCards=g=>g.bids.map((b,i)=>`<div class="card"><small>📨 ${esc(b.club)}</small><h2>${esc(b.name)}: ${eur(b.sum)}</h2><p>${esc(b.note)}</p><div class="row">${btn('Продать','take:'+i)}${btn('Просить +20%',`ask:${i}|120`)}${btn('Просить +50%',`ask:${i}|150`)}${btn('Отказать','reject:'+i)}</div></div>`).join('');
+const market3=marketView;
+marketView=g=>(g.counter?`<div class="card"><b>Встречная цена за ${esc(g.counter[1])}</b>${btn('Согласиться на '+eur(g.counter[2]),`offer:${g.counter[0]}|${g.counter[1]}|${g.counter[2]}`,'main',g.money<g.counter[2]||!g.window)}</div>`:'')+bidCards(g)+market3(g);
+const club3=clubView;
+clubView=g=>bidCards(g)+club3(g);
+const team3=teamView;
+teamView=g=>{
+ if(sec!='academy')return team3(g);
+ const l=g.lv.academy,cost=(l+1)*250,off=!!g.match,no=g.scouted||off||g.acad.length>=12;
+ return tabs([['squad','Состав'],['academy','Академия'],['stadium','Стадион']],sec,'sec')
+ +`<div class="card"><small>Академия</small><h1>Уровень ${l} из 5</h1>${bar(l*20)}<small>Уровень улучшает набор, рост и точность оценки.</small>${btn(l<5?'↑ Улучшить за '+eur(cost):'Максимум','up:academy','main',l>=5||g.money<cost||off)}</div>`
+ +`<div class="card"><h2>Скаутинг (раз в тур)</h2>${[['1','Местный',200],['2','Европейский',500]].map(([d,n,c])=>`<small>${n}, ${eur(c)}</small><div class="row">${Object.keys(POS).map(k=>btn(k,`scout:${k}|${d}`,'',no||g.money<c)).join('')}</div>`).join('')}</div>`
+ +(g.youth_log.length?`<div class="card"><h2>Молодёжные матчи</h2>${g.youth_log.map(x=>`<p>${esc(x)}</p>`).join('')}</div>`:'')
+ +g.acad.map((p,i)=>`<div class="card"><div class="item"><span class="badge">${p.pos}</span><span style="flex:1"><b>${esc(p.name)}</b><small>${p.age} лет · потенциал ${p.range}</small><small>${p.trait}: ${p.why}</small><small>U19: ${p.st[0]} матчей, ${p.st[1]} голов · рост ${p.hist.join(' → ')}</small>${p.away?`<small>В аренде: ${esc(p.away)}</small>`:p.hurt?`<small>🚑 ${p.hurt} тур.</small>`:''}</span><b>${p.r}</b></div><div class="row">${btn('В основу','promote:'+i,'',p.age<16||off||!!p.away)}${btn(p.plan=='hard'?'✓ Усиленный план':'Усиленный план','plan:'+i,'',off||!!p.away)}${btn(p.focus?'✓ Наставница':'Наставница','focus:'+i,'',off)}${btn('В аренду','aloan:'+i,'',p.age<17||off||!!p.away)}${btn('Отчислить','release:'+i,'',off)}</div></div>`).join('');
+};
 const ICON={market:'<path d="M4 8h15l-4-4M20 16H5l4 4"/>',club:'<path d="M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1-8 15-8 16 0"/>',team:'<path d="M3 11l9-8 9 8v10H3z"/>',match:'<circle cx="12" cy="12" r="9"/><path d="M12 8l4 3-2 5h-4l-2-5z"/>',table:'<path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/>'};
 function render(){
  const g=S.g;$('nav').hidden=$('top').hidden=!g;
@@ -589,7 +629,10 @@ document.addEventListener('click',async e=>{
  else if(c=='cancel'){sub=false;render()}else if(c=='out'){out=v;render()}else if(c=='ok'){fresh=false;render()}
  else if(c=='in'){sub=false;await send('sub',out+'.'+v)}
  else if(c=='pos'){pos=v;render()}
- else if(c=='buy'||c=='sell'){
+ else if(c=='buy'){U.neg=a.slice(a.indexOf(':')+1);render();scrollTo(0,0)}
+ else if(c=='lend'){await send('loanout',$('lo').value)}
+ else if(c=='offer'||c=='loan'){await send(c,a.slice(a.indexOf(':')+1));scrollTo(0,0)}
+ else if(c=='sell'){
   const go=async ok=>{if(ok){sel=null;await send(c,v)}},q=c=='buy'?'Купить игрока?':'Продать игрока?';
   if(tg?.isVersionAtLeast('6.2'))tg.showConfirm(q,go);else go(confirm(q));
  }
