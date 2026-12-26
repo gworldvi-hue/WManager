@@ -50,6 +50,18 @@ nav svg{display:block;margin:0 auto 3px;width:22px;height:22px;fill:none;stroke:
 .boxes{display:flex;gap:3px}.boxes i{width:22px;height:22px;border-radius:6px;font:800 12px/22px system-ui;background:#4a5468}.boxes .В{background:#2ecc71;color:#08130d}.boxes .П{background:#ef5159}
 input{width:100%;font:inherit;color:inherit;background:#141b27;border:1px solid #232d3e;border-radius:14px;padding:12px}
 .warn{background:#27151a;color:#ff8a91;border-radius:12px;padding:10px;margin-top:8px}
+.card{border-radius:20px;box-shadow:0 8px 24px #0005}
+.cells{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:#141c2a;border:1px solid #243047;border-radius:18px;margin:10px 0;overflow:hidden}.card .cells{box-shadow:none}
+.cells>div{padding:11px 6px;text-align:center}.cells>div+div{border-left:1px solid #243047}.cells b{display:block;font-size:19px}.cells small{margin:0}
+.split{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 2px}.split+.split{border-top:1px solid #243047}.split>span:last-child:not(:first-child){text-align:right}
+.g{color:#3ddc84!important}.y{color:#ffc83d!important}.r{color:#ff6b72!important}
+.form span.g{background:#123326}.form span.r{background:#351a20}
+.hero{display:flex;align-items:center;gap:12px;margin:12px 0;text-align:left}.hero>span{flex:1}.hero h1{margin:0}.hero>div{text-align:center}.jersey{width:78px;flex:none}.rating{display:block;font-size:44px;line-height:1;color:#3ddc84}
+.boxes{justify-content:flex-end}
+.switch{width:54px;height:32px;min-height:32px;padding:3px;border-radius:20px;flex:none}.switch i{display:block;width:24px;height:24px;border-radius:50%;background:#7d8aa0}.switch.on{background:#ffd400}.switch.on i{margin-left:auto;background:#fff}
+.nofx .goal{display:none}.danger{background:#24141b;border-color:#4a222b;color:#ff8a91;margin-top:14px}
+.level{display:flex;gap:12px;align-items:center;padding:10px 4px;border-bottom:1px solid #243047}.level span{flex:1}.level i{display:grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:#1c2536;font-style:normal;font-weight:800}.level i.on{background:#ffd400;color:#10141c}.level.now{background:#ffd40014;border-radius:10px}
+select{width:100%;padding:10px;font:inherit;background:#141b27;color:inherit;border:1px solid #243047;border-radius:12px}
 </style>
 </head>
 <body>
@@ -58,13 +70,13 @@ input{width:100%;font:inherit;color:inherit;background:#141b27;border:1px solid 
 <main id="app"><p class="card">Загружаем карьеру…</p></main>
 <nav id="nav" hidden></nav>
 <script type="text/python" id="glue">
-import sys, types, json, pickle, base64
+import zlib, sys, types, json, pickle, base64
 # main.py импортирует библиотеку бота и config: в браузере они не нужны, подставляем заглушки
 def stub(name, **kw): sys.modules[name] = types.SimpleNamespace(**kw)
 nothing = lambda *a, **k: None
 stub("telegram", InlineKeyboardButton=nothing, InlineKeyboardMarkup=nothing)
 stub("telegram.ext", Application=None, CommandHandler=None, CallbackQueryHandler=None, PicklePersistence=None)
-stub("config", SEGMENT=15, MAX_SUBS=5, TOKEN="", SAVE_FILE="")
+stub("config", SEGMENT=1, MAX_SUBS=5, TOKEN="", SAVE_FILE="")
 import config, main
 from data import CLUBS
 
@@ -415,6 +427,145 @@ def view(ud):
     return out
 
 ud = {}
+def tick():
+    act(ud, "next", "")
+    g = ud["g"]; m = g["match"]
+    if not m: return ""
+    return json.dumps({"match": view_match(g, m), "talk": m["min"] == 45 and not m.get("talk")}, ensure_ascii=False)
+def snapshot(): return base64.b64encode(pickle.dumps(ud)).decode()
+def profile(key):
+    g = ud.get("g"); club, _, name = key.partition("|")
+    if not g: return "null"
+    squad = g["squads"].get(club, [])
+    p = next((x for x in squad if x["name"] == name), None)
+    if not p: return "null"
+    me = g["club"]; own = club == me
+    order = sorted(squad, key=lambda x: -x["r"]); i = order.index(p)
+    st = g.get("stats", {}).get(name, [0, 0, []])
+    best = max((x for x in g["squads"][me] if x["pos"] == p["pos"]), key=lambda x: x["r"], default=None)
+    return json.dumps({"name": name, "club": club, "own": own, "pos": p["pos"], "age": p.get("age"), "r": p["r"],
+        "fit": p["fit"], "inj": p["inj"], "ban": p["ban"], "trait": p.get("trait"), "value": value(p),
+        "role": "Звезда" if i < 5 else "Основа" if i < 11 else "Ротация" if i < 17 else "Резерв",
+        "rank": i + 1, "of": len(squad), "apps": st[0], "avg": round(st[1] / st[0], 1) if st[0] else None,
+        "form": st[2], "goals": g.get("scorers", {}).get(name, 0), "league": LEAGUE.get(club, ""),
+        "loan": p.get("loan"), "sale": not own and asking(g, club, p) is not None,
+        "best": None if own or not best else [best["name"], best["r"], best.get("age")],
+        "can": own and not p.get("loan") and spare(squad, p), "sell": value(p) * 4 // 5,
+        "cap": g.get("captain") == name, "watch": name in g.get("watch", []),
+        "i": i if not own else squad.index(p)}, ensure_ascii=False)
+def market_view(ud, base):
+    out = base(ud); g = ud.get("g")
+    if g:
+        ages = {(n, p["name"]): p.get("age", 25) for n, s in g["squads"].items() for p in s}
+        out["g"]["market"] = [r[:6] + [ages[(r[0], r[1])], LEAGUE.get(r[0], "")] for r in out["g"]["market"]]
+    return out
+def wage(p): return value(p) * 8 // 100
+def until(g, p):  # контракт действует до конца этого сезона
+    return g.setdefault("contracts", {}).setdefault(p["name"], g.get("season", 1) + 1 + zlib.crc32(p["name"].encode()) % 3)
+def contracts_act(base):
+    def run(ud, cmd, arg):
+        g = ud.get("g")
+        if g and cmd == "extend" and not g["match"]:
+            p = next((x for x in g["squads"][g["club"]] if x["name"] == arg), None)
+            if p and not p.get("loan") and until(g, p) <= g.get("season", 1) + 1 and g["money"] >= value(p) // 10:
+                g["money"] -= value(p) // 10; g["contracts"][arg] += 2
+            return
+        if g and cmd == "season" and not g["match"] and g["round"] >= len(g["rounds"]):
+            me, season = g["club"], g.get("season", 1); squad = g["squads"][me]
+            for p in list(squad):
+                if p.get("loan") or until(g, p) > season: continue
+                if spare(squad, p):
+                    squad.remove(p); g["squads"][random.choice([n for n in g["squads"] if n != me])].append(p)
+                    g["contracts"].pop(p["name"]); news(g, f'📄 {p["name"]} уходит: контракт истёк')
+                else: g["contracts"][p["name"]] = season + 1
+        return base(ud, cmd, arg)
+    return run
+def club_view(base):
+    def run(ud):
+        out = base(ud); g = ud.get("g")
+        if not g: return out
+        season, me = g.get("season", 1), g["club"]
+        if g.get("r_start", [0])[0] != season:
+            g["r_start"] = [season, {p["name"]: p["r"] for p in g["squads"][me]}]
+        res = [(r[4], r[5]) if r[2] == me else (r[5], r[4]) for r in g.get("res", []) if r[0] == season]
+        best = max(g.get("stats", {}).items(), key=lambda x: x[1][1] / x[1][0], default=None)
+        out["g"]["sum"] = [["Забито", sum(a for a, _ in res)], ["Пропущено", sum(b for _, b in res)],
+            ["Сухие матчи", sum(b == 0 for _, b in res)], ["Крупнейшая победа", max((f"{a}:{b}" for a, b in sorted(res, key=lambda x: x[0] - x[1]) if a > b), default="–") if res else "–"],
+            ["Лучшая по оценке", f"{best[0]} {best[1][1] / best[1][0]:.1f}" if best else "–"]]
+        return out
+    return run
+# Soccerdonna.de: имя|нога(п,л,о)|рост|гражданство|дата рождения. Пустое поле = на страницах не было
+SD_INFO = {x.split("|")[0]: x.split("|")[1:] for x in """
+ван Домселар|п|176|Нидерланды|
+Миса Родригес|л|173|Испания|
+Борбе|п|180|Германия|
+Фокс|л|165|США|
+Уббен-Мой|п|178|Англия|
+Уильямсон|п|171|Англия|
+Кэтли|л|171|Австралия|
+Батлье|п|165|Испания|
+Хайндс|л|161|Англия|
+Хольмберг|п|171|Швеция|
+Кальдентей|п|166|Испания|
+Литтл|п|161|Шотландия|
+Маанум|п|175|Норвегия|16.07.1999
+Стэнуэй|п|162|Англия|
+Смит|п|163|Канада|
+Келли|о|168|Англия|
+Фоорд|л|169|Австралия|11.11.1994
+Руссо|п|174|Англия|
+Блэкстениус|п|175|Швеция|
+Аджеманг|п|169|Англия|
+Маккейб|л|168|Ирландия|
+Кодина|п|171|Испания|
+Мид|п|163|Англия|
+Пелова|п|163|Нидерланды|
+Хэмптон|п|173|Англия|
+Бьюкенен|п|170|Канада|
+Пенг|||Швейцария|
+Спенсер|||Ямайка|
+Карпентер|||Австралия|
+Гирма|||США|
+Бюрман|||Нидерланды|
+Бьёрн|||Швеция|
+Лас|||Англия|
+Бронз|||Англия|
+Нюскен|||Германия|
+Катберт|||Шотландия|
+Драгони|||Италия|
+Махмутович|о|177|Германия|
+Клинк|п|175|Германия|
+Виггосдоуттир|п|173|Исландия|
+Эрикссон|л|173|Швеция|
+Гвинн|п|172|Германия|02.07.1999
+Нашенвенг|л|168|Австрия|16.12.1997
+Кетт|л|171|Германия|
+Оберхдорф|о|174|Германия|19.12.2001
+Даллманн|п|158|Германия|
+Танникава|о|168|Япония|
+Задразил|п|168|Австрия|19.02.1993
+Шехитлер|л|173|Германия|
+Амани|п|163|Кот-д’Ивуар|05.09.1997
+Хардер|о|169|Дания|
+Бюль|о|173|Германия|07.12.2000
+Дамьянович|п|170|Сербия|
+Шюллер|п|173|Германия|12.11.1997
+""".strip().splitlines()}
+def player_card(key):
+    d = json.loads(profile(key))
+    if d:
+        g = ud["g"]; p = next(x for x in g["squads"][d["club"]] if x["name"] == d["name"])
+        src = next((x for c in CLUBS.values() for x in c["players"] if x["name"] == d["name"]), {})
+        for k in ("dob", "height", "foot", "nat"): d[k] = p.get(k) or src.get(k)
+        i = SD_INFO.get(d["name"])
+        if i:
+            foot, height, nat, dob = i
+            for k, v in (("foot", {"п": "правая", "л": "левая", "о": "обе"}.get(foot)), ("height", height), ("nat", nat), ("dob", dob)): d[k] = d[k] or v or None
+        d.update(num=2 + zlib.crc32(d["name"].encode()) % 97, wage=wage(p),
+                 dev=p["r"] - g.get("r_start", [0, {}])[1].get(d["name"], p["r"]))
+        if d["own"]:
+            d.update(until=until(g, p), season=g.get("season", 1), extend=value(p) // 10, money=g["money"])
+    return json.dumps(d, ensure_ascii=False)
 def restore(s):
     try: ud.update(pickle.loads(base64.b64decode(s)))
     except Exception: ud.clear()
@@ -437,6 +588,8 @@ async function boot(){
  const c=await fetch('career.py',{cache:'no-cache'});if(!c.ok)throw 'career.py';py.runPython(await c.text());
  const x=await fetch('extra.py',{cache:'no-cache'});if(!x.ok)throw 'extra.py';py.runPython(await x.text());
  const y=await fetch('academy.py',{cache:'no-cache'});if(!y.ok)throw 'academy.py';py.runPython(await y.text());
+ py.runPython("view = (lambda base: lambda ud: market_view(ud, base))(view)");
+ py.runPython("act = contracts_act(act); view = club_view(view)");
  wikiLogos();
  let saved=null;try{saved=localStorage.getItem(KEY)}catch(e){}
  if(saved)py.globals.get('restore')(saved);
@@ -450,7 +603,7 @@ async function send(cmd='state',arg=''){
   const before=S?.g?.match?.goals.join();
   const [view,data]=JSON.parse(py.globals.get('call')(cmd,arg));S=view;
   try{localStorage.setItem(KEY,data)}catch(e){}
-  if(cmd=='next'||cmd=='finish'||cmd=='skip'){fresh=!S.g.match;const now=S.g.match?.goals.join();if(now&&now!=before)tg?.HapticFeedback?.notificationOccurred('success')}
+  if(cmd=='next'||cmd=='finish'||cmd=='skip'){fresh=!S.g.match;const now=S.g.match?.goals.join();if(now&&now!=before)buzz()?.notificationOccurred('success')}
   const score=(S.g?.match||S.g?.last)?.goals.join();
   if(cmd=='next'&&before&&score!=before){document.querySelector('.goal')?.remove();const d=document.createElement('div');d.className='goal';d.innerHTML=`ГОЛ!<span>${score.replace(',',':')}</span>`;document.body.append(d);setTimeout(()=>d.remove(),1400)}
   render();
@@ -465,7 +618,7 @@ const SLUG={'Челси':'chelsea','Арсенал':'arsenal','Манчесте�
 const custom=n=>{try{return localStorage.getItem('wfm-logo:'+n)}catch(e){return null}};
 const SHORT={'Манчестер Сити':'МС','Манчестер Юнайтед':'МЮ','Астон Вилла':'АВ','Лондон Сити':'ЛС','Вест Хэм':'ВХ','Кристал Пэлас':'КП'};
 // если в репозитории есть logos/<имя>.png, он заменит буквенный значок
-const badge=n=>`<span class="badge">${SHORT[n]||n.slice(0,3).toUpperCase()}<img src="${custom(n)||WIKI[n]||`logos/${SLUG[n]}.png`}" alt="" onload="this.parentNode.classList.add('has')" onerror="this.remove()"></span>`;
+const badge=n=>{const src=custom(n)||WIKI[n]||(SLUG[n]&&`logos/${SLUG[n]}.png`);return `<span class="badge">${SHORT[n]||n.slice(0,3).toUpperCase()}${src?`<img src="${src}" alt="" onload="this.parentNode.classList.add('has')" onerror="this.remove()">`:''}</span>`};
 const eur=k=>k>=1000?'€'+(k/1000).toFixed(2)+'M':'€'+k+'K';
 const dots=f=>(f||[]).slice(-5).map(r=>`<i class="dot ${r}" title="${r}"></i>`).join('');
 const grid=a=>`<div class="grid">${a.map(([v,n])=>`<div><b>${v}</b><small>${n}</small></div>`).join('')}</div>`;
@@ -615,12 +768,133 @@ function render(){
  $('app').innerHTML={club:clubView,team:teamView,match:matchView,market:marketView,table:tableView}[tab](g)+(sel!=null?sheet(g):'');
  $('nav').innerHTML=[['team','Команда'],['match','Матч'],['market','Трансфер'],['table','Таблица'],['club','Клуб']].map(([k,n])=>btn(`<svg viewBox="0 0 24 24">${ICON[k]}</svg>${n}`,'tab:'+k,tab==k?'on':'')).join('');
 }
+// --- живой матч ---
+let live=false,speed=1,timer=0;
+const stop=()=>{live=false;clearTimeout(timer)};
+const later=()=>{timer=setTimeout(step,900/speed)};
+const run=()=>{stop();live=true;render();later()};
+const clock=m=>board(m.names,m.goals.join(':'),m.min==45?'Перерыв':m.min+"-я минута",m.min);
+function goalFlash(s){
+ buzz()?.notificationOccurred('success');document.querySelector('.goal')?.remove();
+ const d=document.createElement('div');d.className='goal';d.innerHTML=`ГОЛ!<span>${s.join(':')}</span>`;document.body.append(d);setTimeout(()=>d.remove(),1400);
+}
+async function step(){
+ if(!live)return;
+ if(busy)return later();
+ try{
+  const py=await engine(),before=S.g.match.goals.join(),r=py.globals.get('tick')();
+  if(!r){ // финальный свисток
+   stop();fresh=true;await send();
+   if(S.g.last&&S.g.last.goals.join()!=before)goalFlash(S.g.last.goals);
+   scrollTo(0,0);return;
+  }
+  const left=S.g.match.left,d=JSON.parse(r);Object.assign(S.g,d);
+  const m=d.match;
+  if(m.goals.join()!=before)goalFlash(m.goals);
+  if(d.talk){stop();await send();return}
+  if(m.left!=left||!$('lb'))render();
+  else{$('lb').innerHTML=clock(m);$('ls').innerHTML=stats(m);$('lf').innerHTML=feed(m)}
+  if(m.min%10==0)try{localStorage.setItem(KEY,py.globals.get('snapshot')())}catch(e){}
+  later();
+ }catch(e){console.error(e);stop();await send()}
+}
+const stillMatch=matchView;
+matchView=g=>{
+ const m=g.match;
+ if(!m||sub)return stillMatch(g);
+ const talk=g.talk?`<h2>Перерыв: что сказать команде?</h2><div class="list">${[['praise','Похвалить','Мораль растёт, если не проигрываем'],['demand','Встряхнуть','Сильный эффект при ничьей или отставании'],['calm','Успокоить','Свежесть +10']].map(([k,n,d])=>btn(`<span>${n}<small>${d}</small></span>`,'talk:'+k,'item')).join('')}</div>`:'';
+ return `<div id="lb">${clock(m)}</div>`+btn(live?'⏸ Пауза':'▶ Продолжить','live','main')+tabs([['1','×1'],['2','×2'],['4','×4']],String(speed),'speed')+talk+tabs([['sub',`Замена (${m.left})`],['finish','До конца ⏭']].filter(x=>x[0]!='sub'||m.left>0),'','do')+'<h2>Тактика</h2>'+tabs(g.tactics,g.tac,'tac')+`<h2>Статистика</h2><div id="ls">${stats(m)}</div><div id="lf">${feed(m)}</div>`;
+};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&live){stop();send()}});
+// --- профиль игрока и рынок ---
+let PY=null,shown=30;
+Object.assign(U,{lg:'all',age:'all'});
+sheet=g=>{
+ const p=JSON.parse(PY.globals.get('player_card')(U.card));if(!p)return '';
+ const off=!g.window||!!g.match,key=p.club+'|'+p.name,v=p.value;
+ const acts=p.own?btn(p.cap?'©️ Капитан команды':'Назначить капитаном','captain:'+p.i,'item',p.cap||g.match)
+   +btn(p.can?'Продать за '+eur(p.sell):'Продать нельзя','sell:'+p.i,'main',!p.can||off)
+   +btn('Отдать в аренду до конца сезона','loanout:'+p.i,'item',!p.can||off)
+  :(p.sale?'<h2>Предложить клубу</h2><div class="row">'+[90,110,130,160].map(k=>btn(eur(Math.round(v*k/100)),`offer:${key}|${Math.round(v*k/100)}`,'',off||g.money<v*k/100)).join('')+'</div>':'<p class="card">Клуб не продаёт этого игрока.</p>')
+   +btn('Взять в аренду','loan:'+key,'item',off)+btn(p.watch?'★ Убрать из избранного':'☆ В избранное','watch:'+p.name,'item');
+ return `<div class="sheet"><div><div class="item">${badge(p.club)}<span style="flex:1">${esc(p.club)}<small>${esc(p.league)}</small></span>${btn('✕','close')}</div>
+<div class="card item"><span style="flex:1"><h1>${esc(p.name)}</h1><small>${POS[p.pos]}${p.trait?' · '+esc(p.trait):''}</small></span><b class="score">${p.r}</b></div>
+<div class="card">${grid([[p.age??'–','Возраст'],[eur(v),'Стоимость'],[p.role,'Статус']])}<small>${p.rank}-й по рейтингу из ${p.of}${p.loan?' · в аренде из клуба '+esc(p.loan):''}</small></div>
+<div class="card"><b>Этот сезон</b>${grid([[p.apps,'Матчи'],[p.goals,'Голы'],[p.avg??'–','Оценка']])}<div class="form">${p.form.map(x=>`<span>${x.toFixed(1)}</span>`).join('')}</div>${p.apps?'':'<small>Оценки появятся после матчей вашей команды.</small>'}</div>
+<div class="card">${p.inj?'🚑 Травма':p.ban?'🟥 Дисквалификация':'Энергия '+Math.round(p.fit)+'%'}${bar(p.fit,'green')}</div>
+${p.best?`<div class="card"><b>Сравнение с вашей лучшей на позиции</b>${grid([[p.r,esc(p.name)],[(p.r>p.best[1]?'+':'')+(p.r-p.best[1]),'Разница'],[p.best[1],esc(p.best[0])]])}</div>`:''}
+${g.window?'':'<small>Трансферное окно закрыто.</small>'}${acts}</div></div>`;
+};
+rows=g=>{
+ let l=g.market.filter(p=>(U.p=='all'||(U.p=='w'?g.watch.includes(p[1]):p[2]==U.p))&&p[1].toLowerCase().includes(U.q)&&(U.lg=='all'||p[7]==U.lg)&&(U.age=='all'||(U.age=='u'?p[6]<=23:p[6]>=30)));
+ if(U.s=='price')l.sort((x,y)=>x[4]-y[4]);
+ if(U.s=='age')l.sort((x,y)=>x[6]-y[6]||y[3]-x[3]);
+ if(U.s=='can')l=l.filter(p=>p[4]<=g.money);
+ return `<small>Найдено: ${l.length}</small><div class="list">`+l.slice(0,shown).map(([club,n,p,r,cost,,age])=>btn(`${badge(club)}<span style="flex:1">${esc(n)}${g.watch.includes(n)?' ★':''}<small>${POS[p]} · ${age} лет · ${esc(club)}</small></span><span style="text-align:right"><b>${r}</b><small>${eur(cost)}</small></span>`,'pro:'+club+'|'+n,'item')).join('')+'</div>'+(l.length>shown?btn('Показать ещё','more','item'):'');
+};
+const oldMarket=marketView;
+marketView=g=>{
+ if(U.t!='market')return oldMarket(g);
+ U.neg='';
+ const extra=utabs('lg',[['all','Все лиги'],['Суперлига','Суперлига'],['Бундеслига','Бундеслига']])+utabs('age',[['all','Любой возраст'],['u','До 23'],['o','30+']])+utabs('s',[['r','Рейтинг'],['price','Цена'],['age','Возраст'],['can','По карману']]);
+ const h=oldMarket(g),a=h.lastIndexOf('<div class="row">',h.indexOf('ui:s=r'));
+ return h.slice(0,a)+extra+h.slice(h.indexOf('<div id="rows">'));
+};
+// --- новый дизайн: карточка игрока, клуб, академия ---
+const opt=(()=>{try{return JSON.parse(localStorage.getItem('wfm-opt'))||{}}catch(e){return{}}})();
+const buzz=()=>opt.novib?null:tg?.HapticFeedback;
+document.body.classList.toggle('nofx',!!opt.nofx);
+const tone=x=>x>=7.5?'g':x>=6.5?'y':'r';
+const cells=a=>`<div class="cells">${a.map(([n,v,c=''])=>`<div><small>${n}</small><b class="${c}">${v}</b></div>`).join('')}</div>`;
+const jersey=n=>`<svg class="jersey" viewBox="0 0 80 72" aria-hidden="true"><path d="M26 4 4 17l8 15 9-4v40h38V28l9 4 8-15L54 4q-14 10-28 0z" fill="#22304a" stroke="#ffd400" stroke-width="3" stroke-linejoin="round"/><text x="40" y="49" text-anchor="middle" font-size="24" font-weight="800" fill="#ffd400">${n}</text></svg>`;
+sheet=g=>{
+ const p=JSON.parse(PY.globals.get('player_card')(U.card));if(!p)return '';
+ const off=!g.window||!!g.match,key=p.club+'|'+p.name,v=p.value;
+ const actions=p.own?`<div class="row">${btn(p.can?'$ Продать '+eur(p.sell):'Продать нельзя','sell:'+p.i,'main',!p.can||off)}${btn('⇄ В аренду','loanout:'+p.i,'',!p.can||off)}</div>`+btn(p.cap?'©️ Капитан команды':'Назначить капитаном','captain:'+p.i,'item',p.cap||g.match)
+  :(p.sale?'<h2>Предложить клубу</h2><div class="row">'+[90,110,130,160].map(k=>btn(eur(Math.round(v*k/100)),`offer:${key}|${Math.round(v*k/100)}`,'',off||g.money<v*k/100)).join('')+'</div>':'<p class="card">Клуб не продаёт этого игрока.</p>')+`<div class="row">${btn('⇄ Взять в аренду','loan:'+key,'',off)}${btn(p.watch?'★ В избранном':'☆ В избранное','watch:'+p.name)}</div>`;
+ const contract=p.own?`<div class="split"><span>Контракт</span><span><b>до конца сезона ${p.until}</b><small class="${p.until<=p.season?'r':''}">${p.until<=p.season?'истекает в этом сезоне':'действует'}</small></span></div>`+(p.until<=p.season+1&&!p.loan?btn(`Продлить на 2 сезона за ${eur(p.extend)}`,'extend:'+p.name,'item',g.match||p.money<p.extend):''):'';
+ return `<div class="sheet"><div><div class="item">${badge(p.club)}<span style="flex:1">${esc(p.club)}<small>${esc(p.league)}</small></span>${btn('✕','close')}</div>
+<div class="hero">${jersey(p.num)}<span><h1>${esc(p.name)}</h1><small>${POS[p.pos]} · ${p.age??'–'} лет${p.trait?' · '+esc(p.trait):''}</small></span><div><b class="rating">${p.r}</b><small>Рейтинг</small></div></div>
+${cells([['Дата рождения',p.dob||'—'],['Рост',p.height?p.height+' см':'—'],['Рабочая нога',p.foot||'—']])}<div class="card split"><span>Гражданство</span><b>${esc(p.nat||'—')}</b></div>
+${cells([['Статус',p.role],['В составе',p.rank+'-й из '+p.of],['Голы',p.goals]])}
+<div class="card"><b>Этот сезон</b>${grid([[p.apps,'Матчи'],[p.goals,'Голы'],[p.avg??'–','Оценка']])}<b>Форма за 5 матчей</b><div class="form">${p.form.map(x=>`<span class="${tone(x)}">${x.toFixed(1)}</span>`).join('')}</div>${p.form.length?'':'<small>Оценки появятся после матчей вашей команды.</small>'}</div>
+${cells([[p.inj?'🚑 Травма':p.ban?'🟥 Дисквалификация':'Энергия',Math.round(p.fit)+'%'+bar(p.fit,'green')],['Развитие за сезон',p.dev>0?'+'+p.dev:p.dev<0?p.dev:'без изменений',p.dev>0?'g':'']])}
+${cells([['Рыночная стоимость',eur(v),'g'],['Зарплата за сезон',eur(p.wage)]])}${contract}
+${p.best?`<div class="card">Ваша лучшая на позиции: <b>${esc(p.best[0])}, ${p.best[1]}</b></div>`:''}${g.window?'':'<small>Трансферное окно закрыто.</small>'}${actions}</div></div>`;
+};
+clubView=g=>{
+ const r=g.table.find(t=>t[0]==g.club),c=k=>g.history.filter(x=>x==k).length,d=r[3]-r[4],e=g.euro,left=Math.round(g.wages*(g.total-g.round)/26);
+ const toggle=(k,n,s)=>`<div class="split"><span>${n}<small>${s}</small></span>${btn('<i></i>','opt:'+k,'switch'+(opt[k]?'':' on'))}</div>`;
+ return bidCards(g)+`<div class="card"><div class="item">${badge(g.club)}<span><h1>${esc(g.club)}</h1><small>${esc(g.league)} · сезон ${g.season}</small></span></div>
+${cells([['Место',g.place+'<small>/'+g.table.length+'</small>','y'],['Очки',r[2]],['В·Н·П',`${c('В')}·${c('Н')}·${c('П')}`],['Разница',(d>0?'+':'')+d,d<0?'r':'g']])}
+<div class="split"><span><small>СЕЗОН</small><b>Тур ${Math.min(g.round+1,g.total)}</b> из ${g.total}</span><span><small>ФОРМА</small>${boxes(g.history)}</span></div>${bar(100*g.round/g.total)}
+${btn('Статистика сезона '+(U.st?'▴':'▾'),'ui:st='+(U.st?'':'1'),'item')}${U.st?g.sum.map(([n,v])=>`<div class="split"><span>${n}</span><b>${esc(v)}</b></div>`).join(''):''}</div>
+<h2>Финансы</h2><div class="card"><div class="split"><span>Бюджет</span><b class="g">${eur(g.money)}</b></div><div class="split"><span>Фонд зарплат</span><b>${eur(g.wages)} за сезон</b></div><div class="split"><span>Выплата за тур</span><b>${eur(Math.floor(g.wages/26))}</b></div>${left>g.money?`<p class="warn">Бюджету не хватает ${eur(left-g.money)} на зарплаты до конца сезона</p>`:''}</div>
+${e.name?`<h2>Турниры</h2><div class="card"><b>🏆 ${e.name}</b>${e.log.map(l=>`<p>${esc(l)}</p>`).join('')}${e.next?`<p>${esc(e.next[0])} — ${esc(e.next[1])}</p>`:''}${e.due?btn('Играть матч еврокубка','play','main'):e.next?`<small>После ${e.after}-го тура</small>`:''}</div>`:''}
+<h2>Новости</h2><div class="card">${g.news.slice(0,6).map(([s,t,x])=>`<div class="split"><span>${esc(x)}<small>Сезон ${s}, тур ${t}</small></span></div>`).join('')||'Новостей пока нет.'}</div>
+<h2>Настройки</h2><div class="card">${toggle('novib','Вибрация','Отклик на нажатия и голы')}${toggle('nofx','Эффекты','Заставка «ГОЛ!»')}</div>
+<h2>Логотипы</h2><div class="card"><select id="lc">${S.clubs.map(c=>`<option${c[0]==g.club?' selected':''}>${esc(c[0])}</option>`).join('')}</select><p>Своя картинка клуба, хранится на этом устройстве.</p><input id="lf" type="file" accept="image/*">${btn('Убрать свой логотип','nologo','item')}</div>
+`+btn('↺ Новая карьера<small>Сотрёт прогресс</small>','reset','item danger');
+};
+const teamPrev=teamView;
+teamView=g=>{
+ if(sec!='academy')return teamPrev(g);
+ const grads=g.squad.filter(p=>p.trait||p.young),now=g.lv.academy,names=['Дворовая секция','Детская школа','Школа клуба','Региональная академия','Элитная академия','Академия мирового класса'];
+ return teamPrev(g)+`<h2>Воспитанницы в основе · ${grads.length}</h2><div class="list">${grads.map(p=>player(p,'card:'+p.i)).join('')||'<p class="card">Пока никого.</p>'}</div>`+btn('Все уровни академии '+(U.al?'▴':'▾'),'ui:al='+(U.al?'':'1'),'item')+(U.al?`<div class="card">${names.map((n,l)=>`<div class="level ${l==now?'now':''}"><i class="${l<=now?'on':''}">${l}</i><span>${n}<small>растут до ${80+l*2} · скауты ±${Math.max(0,4-l)*2}</small></span><b>${l?eur(l*250):'база'}</b></div>`).join('')}</div>`:'');
+};
 document.addEventListener('click',async e=>{
  let a=e.target.closest('[data-a]')?.dataset.a;if(!a||busy)return;
  let [c,v]=a.split(':');if(c=='do')c=v;
- tg?.HapticFeedback?.selectionChanged();
- if(c=='ui'){const [k,x]=v.split('=');U[k]=x;render();return}
+ buzz()?.selectionChanged();
+ if(c=='ui'){const [k,x]=v.split('=');U[k]=x;shown=30;render();return}
  if(c=='retry')return send();
+ if(c=='opt'){opt[v]=!opt[v];try{localStorage.setItem('wfm-opt',JSON.stringify(opt))}catch(x){}document.body.classList.toggle('nofx',!!opt.nofx);render();return}
+ if(c=='pro'||c=='card'){if(live){stop();await send()}PY=await engine();U.card=c=='pro'?a.slice(4):S.g.club+'|'+S.g.squad[+v].name;sel=1;render();return}
+ if(c=='more'){shown+=30;render();return}
+ if(c=='loanout'){sel=null;await send(c,v);tab='market';render();scrollTo(0,0);return}
+ if(c=='live'){if(live){stop();await send()}else run();return}
+ if(c=='speed'){speed=+v;render();return}
+ if(live&&['tab','sub','card','finish','reset'].includes(c)){stop();await send()}
  if(c=='nologo'){try{localStorage.removeItem('wfm-logo:'+$('lc').value)}catch(x){}render();return}
  if(c=='tab'){tab=v;sub=false;sel=null;render();scrollTo(0,0)}
  else if(c=='sec'){sec=v;render()}else if(c=='tsec'){tsec=v;render()}
@@ -631,7 +905,7 @@ document.addEventListener('click',async e=>{
  else if(c=='pos'){pos=v;render()}
  else if(c=='buy'){U.neg=a.slice(a.indexOf(':')+1);render();scrollTo(0,0)}
  else if(c=='lend'){await send('loanout',$('lo').value)}
- else if(c=='offer'||c=='loan'){await send(c,a.slice(a.indexOf(':')+1));scrollTo(0,0)}
+ else if(c=='offer'||c=='loan'){sel=null;tab='market';await send(c,a.slice(a.indexOf(':')+1));scrollTo(0,0)}
  else if(c=='sell'){
   const go=async ok=>{if(ok){sel=null;await send(c,v)}},q=c=='buy'?'Купить игрока?':'Продать игрока?';
   if(tg?.isVersionAtLeast('6.2'))tg.showConfirm(q,go);else go(confirm(q));
@@ -640,7 +914,7 @@ document.addEventListener('click',async e=>{
  else if(c=='reset'){
   const go=ok=>{if(ok){S.g=null;fresh=false;sel=null;render();scrollTo(0,0)}};
   if(tg?.isVersionAtLeast('6.2'))tg.showConfirm('Начать заново? Карьера сотрётся после выбора клуба.',go);else go(confirm('Начать заново?'));
- }else{if(c=='club'){tab='club';fresh=false}if(c=='season')fresh=false;await send(c,v);if(['play','next','finish','skip','club','season'].includes(c))scrollTo(0,0)}
+ }else{if(c=='club'){tab='club';fresh=false}if(c=='season')fresh=false;await send(c,v);if(['play','next','finish','skip','club','season'].includes(c))scrollTo(0,0);if(c=='play'&&S.g?.match){tab='match';sub=false;run();scrollTo(0,0)}}
 });
 tg?.ready();tg?.expand();tg?.setHeaderColor?.('#0b111b');tg?.setBackgroundColor?.('#090d15');
 send();
