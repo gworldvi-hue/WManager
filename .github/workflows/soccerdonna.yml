@@ -1,0 +1,36 @@
+name: Soccerdonna
+on:
+  push:
+    paths: [".github/workflows/soccerdonna.yml"]
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: pages
+          key: sd-${{ github.run_id }}
+          restore-keys: sd-
+      - run: python auto_import.py
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add soccerdonna.json
+          if ! git diff --cached --quiet; then
+            git commit -m soccerdonna
+            git push
+            gh api -X POST repos/$GITHUB_REPOSITORY/pages/builds || true
+          fi
